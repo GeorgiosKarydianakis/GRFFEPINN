@@ -14,5 +14,17 @@ source env/bin/activate        # Linux / macOS
 pip install -r requirements.txt
 ```
 ## Contents
-
-Todo
+```
+GRFFEPINN/
+├── config.py          # ← Edit this to configure your experiments
+├── main.py            # Run a single experiment with manually set parameters
+├── sweep.py           # Multi-experiment sweep orchestrator
+├── requirements.txt
+└── bh_src/
+    ├── sampling.py     # Collocation-point generators
+    ├── io.py          # Model save / load utilities
+    ├── models.py      # Neural network definitions
+    ├── pde.py         # PDE residuals and the main training step
+    └── separatrix.py  # Separatrix network utilities and domain splitting
+TODO!
+```
