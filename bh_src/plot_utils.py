@@ -60,13 +60,12 @@ def plot_results(models: tuple[eqx.Module, eqx.Module, eqx.Module] | eqx.Module,
   figsize: tuple[float, float] | None = None, mask_outside: bool = True, mesh: str = "both", residual_signed: bool = False,
   cmap: str | None = None, res_chunk: int = 8192, lines_on_residual: bool = False,):
   """mesh="both" (default): ONE figure showing the whole upper hemisphere, x in [-x_max, x_max].
-  LEFT half (x < 0) = PDE-residual mesh, RIGHT half (x > 0) = Ψ mesh + Ψ contour lines.  The left half is only the mirror
-  image of the x > 0 quadrant (nothing is solved in a different area); x tick labels show |x|.
+  LEFT half (x < 0) = PDE-residual mesh, RIGHT half (x > 0) = Ψ mesh + Ψ contour lines.
   Ergosphere, light surfaces (and, for PARA, the last flux surface) are drawn on both halves.
   mesh="psi" / "residual": single quadrant (x in [0, x_max]); the residual quadrant then also carries the Ψ contour lines.
   The residual needs the (Ψ, ω, I) tuple.  residual_signed=False -> log|residual|; True -> signed symlog, diverging colormap.
   lines_on_residual=True also draws the (mirrored) Ψ contour lines on the residual half.
-  For the PARA configuration (and mask_outside=True) everything outside the last flux surface is masked (white)."""
+  For the PARA configuration (and mask_outside=True) everything outside the last flux surface is masked white."""
   if isinstance(models, tuple):
     psi_model = models[0]
     omega_model = models[1]
