@@ -1,5 +1,5 @@
 """
-Plotting utilities for the Kerr BH Magnetosphere PINN
+Plotting utilities for the GRFFEPINN
 ============================================
 Includes:
 - ``plot_collocs``: a scatter of the PDE collocation points, so you can see the training-point distribution before you start training.
@@ -204,10 +204,10 @@ def plot_loss(history, so_final=None, n_adam=None, figsize=(7.0, 4.5), title="Tr
   ax.semilogy(steps, h[:, 2], label="Total loss", lw=1.8, color="k")
   if so_final is not None:
     x_end = (n_adam if n_adam is not None else h.shape[0]) + 1
-    for val, c in zip(so_final, ["C0", "C1", "k"]):
+    for val, c in zip(so_final, ["darkolivegreen", "darkgoldenrod", "k"]):
       ax.plot(x_end, val, marker="*", ms=11, color=c, ls="none")
     ax.plot([], [], marker="*", color="gray", ls="none", label="After 2nd-order")
-  ax.set_xlabel("Adam step")
+  ax.set_xlabel("Step")
   ax.set_ylabel("Loss")
   ax.set_title(title)
   ax.grid(True, which="both", alpha=0.25)

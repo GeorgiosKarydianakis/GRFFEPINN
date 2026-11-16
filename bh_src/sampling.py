@@ -1,14 +1,11 @@
 """
-Collocation-point sampling for the Kerr Magnetosphere PINN
+Collocation-point sampling for GRFFEPINN
 ====================================================
 """
 from __future__ import annotations
 import jax
 import jax.numpy as jnp
 from .physics import u_bound, r_BH
-"""
------------------------------------PART 1: Paraboloidal (& Monopole) configurations)-----------------------------
-"""
 ε_u = 1e-3; ε_μ = 1e-3
 def sample_pde_collocs(
     n_samples: int,
@@ -74,9 +71,9 @@ def sample_pde_collocs_para(
         kept.append(jnp.stack([u[ok], μ[ok]], axis=1))
         n_have += int(ok.sum())
         if n_have >= n_samples:
-            break
+          break
     else:
-        raise RuntimeError("could not draw enough points inside the last flux surface; check r_0, ν, domain")
+      raise RuntimeError("could not draw enough points inside the last flux surface; check r_0, ν, domain")
     return jnp.concatenate(kept)[:n_samples]
 def μ_far_min(u_far: float, r_0: float, ν: float, M: float, a: float) -> float:
     """Smallest μ for which the last flux surface reaches u = u_far (closed-form inverse of u_bound)."""
@@ -113,6 +110,3 @@ def sample_R_collocs_para(
     μ_lo = max(ε_μ, float(μ_far_min(u_R, r_0, ν, M, a)))
     μ_pts = jax.random.uniform(key, shape=(n_samples, 1), minval=μ_lo, maxval=1.0 - ε_μ)
     return jnp.concatenate([jnp.full((n_samples, 1), u_R), μ_pts], axis=1)
-"""
------------------------------------PART 2: Vertical Magnetic Field-----------------------------
-"""

@@ -1,5 +1,5 @@
 """
-Models for the BH magnetosphere PINN
+Models for GRFFEPINN
 ================================
 """
 from __future__ import annotations

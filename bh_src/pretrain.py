@@ -1,5 +1,5 @@
 """
-Supervised pre-training for the BH magnetosphere PINN
+Supervised pre-training for GRFFEPINN
 =====================================================
 Before the PDE-driven training in ``training.py``, put the three networks on the split-monopole-like profile by plain regression:
     Ψ(u, μ) -> Ψ_0 (1 - μ)                (fit on (u, μ) points)

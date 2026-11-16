@@ -1,5 +1,5 @@
 """
-Training for the Black Hole Magnetosphere PINN
+Training for GRFFEPINN
 ==================================
 Driven by the loss ``total_loss`` from ``physics.py`` (PDE + far field).  Second-order fine-tuning with SSBFGS or SSBroyden:
 self-scaled quasi-Newton methods (``ssbroyden_optimistix`` add-on, or an optimistix fork that provides ``AbstractSSBFGS``/``AbstractSSBroyden``).
