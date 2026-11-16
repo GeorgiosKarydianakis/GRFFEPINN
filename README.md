@@ -5,7 +5,10 @@
 ## Requirements & installation
 
 ```
-# 1. Create and activate a virtual environment (recommended)
+# 1. Create and activate a virtual environment
+# Conda (recommended)
+conda create -n GRFFEPINNenv python=3.14 anaconda
+# or, without conda
 python -m venv env
 source env/bin/activate        # Linux / macOS
 # env\Scripts\activate         # Windows
@@ -21,10 +24,12 @@ GRFFEPINN/
 ├── sweep.py           # Multi-experiment sweep orchestrator
 ├── requirements.txt
 └── bh_src/
-    ├── sampling.py     # Collocation-point generators
+    ├── sampling.py    # Collocation-point generators
     ├── io.py          # Model save / load utilities
     ├── models.py      # Neural network definitions
+    ├── physics.py     # Functions, PDE & BC residuals
     ├── pde.py         # PDE residuals and the main training step
-    └── separatrix.py  # Separatrix network utilities and domain splitting
+    ├── utils.py       # aliases
+    └── plot_utils.py  # Definition of all visual-related functions
 TODO!
 ```
