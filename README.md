@@ -25,10 +25,12 @@ GRFFEPINN/
 ├── requirements.txt
 └── bh_src/
     ├── sampling.py    # Collocation-point generators
+    ├── __init__.py
     ├── io.py          # Model save / load utilities
     ├── models.py      # Neural network definitions
     ├── physics.py     # Functions, PDE & BC residuals
-    ├── pde.py         # PDE residuals and the main training step
+    ├── pretrain.py    # Supervised training scheme
+    ├── training.py    # Main, second order optimization training
     ├── utils.py       # aliases
     └── plot_utils.py  # Definition of all visual-related functions
 TODO!
