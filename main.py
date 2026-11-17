@@ -267,14 +267,14 @@ def run(p: dict, *, out_dir=None, name=None, plots=None, cycle_plots=None, save_
             print(f"  {k_}: {v}")
     if plots:
         fig, _ = plot_results(models, M=M, a=a, domain=DOMAIN, n_grid=grid_cycle)
-        save_fig(fig, "pretrain_result.png", dpi=150)
+        save_fig(fig, "pretrain_result.pdf")
         fig, _ = plot_ω(models); save_fig(fig, "pretrain_omega.pdf")
         fig, _ = plot_I(models); save_fig(fig, "pretrain_I.pdf")
 
     # 4. alternating second-order cycles
     def on_cycle_end(cycle, models_):
         fig, _ = plot_results(models_, M=M, a=a, domain=DOMAIN, n_grid=grid_cycle)
-        save_fig(fig, f"{p['method']}_cycle_{cycle:02d}_psi.png", dpi=200)
+        save_fig(fig, f"{p['method']}_cycle_{cycle:02d}_psi.pdf")
 
     t0 = time.time()
     models, rows = train_cycles_second_order(
