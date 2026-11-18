@@ -57,7 +57,7 @@ def _pde_residual_on_points(models, uμ, M, a, chunk=8192):
 def plot_results(models: tuple[eqx.Module, eqx.Module, eqx.Module] | eqx.Module, M: float, a: float,
   domain: tuple[tuple[float, float], ...] = ((0.0, 1.0), (0.0, 1.0)), n_grid: int = 300,
   n_contours: int = 15, x_max: float = 5.0, z_max: float = 5.0,
-  figsize: tuple[float, float] | None = None, mask_outside: bool = True, mesh: str = "both", residual_signed: bool = False,
+  figsize: tuple[float, float] | None = None, mask_outside: bool = True, mesh: str = "psi", residual_signed: bool = False,
   cmap: str | None = None, res_chunk: int = 8192, lines_on_residual: bool = False,):
   """mesh="both" (default): ONE figure showing the whole upper hemisphere, x in [-x_max, x_max].
   LEFT half (x < 0) = PDE-residual mesh, RIGHT half (x > 0) = Ψ mesh + Ψ contour lines.
