@@ -8,7 +8,7 @@ import equinox as eqx
 """
 ====================================
 Governing equation on [(0,1),(1,0)]:
-    "{\frac{(1-u)^4}{r_H^2}Ψ_{,uu} + \frac{1-μ^2}{Δ}Ψ_{,μμ} + \frac{(1-u)^3}{r_H^2}\left[ (1-u)\left(\frac{A_{,u}}{A} - \frac{Σ_{,u}}{Σ}\right) - 2 \right]Ψ_{,u} \bigg\} \cdot \left[ 1 - \frac{2Mr_H}{Σ(1-u)} + \frac{4M a ω r_H (1-μ^2)}{Σ(1-u)} - \frac{ω^2 A (1-μ^2)}{Σ} \right]+ \frac{(1-u)^2}{r_H} \left[ \left( \\frac{2M}{Σ} - \frac{4Maω(1-μ^2)}{Σ} \right) \left( (1-u)\frac{A_{,u}}{A} - 1 \right) + \frac{(1-u)^2}{r_H}\left( \frac{Σ_{,u}}{Σ} - \frac{A_{,u}}{A} \right) \right] Ψ_{,u}+ \frac{1-μ^2}{ΔΣ} \left\{ ω A (ω - 2Ω) \left[ 2μ - (1-μ^2)\left(\frac{A_{,μ}}{A} - \frac{Σ_{,μ}}{Σ}\\right) \right] - 2ωΩϖ^2 Σ \frac{A_{,μ}}{A} - \frac{2Mr_H}{Σ(1-u)}Σ_{,μ} \right\} Ψ_{,μ}- \frac{ω' A (1-μ^2)}{Σ} (ω - Ω) \left[ \frac{(1-u)^4}{r_H^2}Ψ_{,u}^2 + \frac{1-μ^2}{Δ}Ψ_{,μ}^2 \right] = -\frac{4Σ}{Δ} I I'
+  { ((1 - u)⁴ / r_H²) Ψ_{,uu} + ((1 - μ²) / Δ) Ψ_{,μμ} + ((1 - u)³ / r_H²) * [ (1 - u) * (A_{,u} / A - Σ_{,u} / Σ) - 2 ] Ψ_{,u} } * [ 1 - (2Mr_H) / (Σ(1 - u)) + (4M a ω r_H (1 - μ²)) / (Σ(1 - u)) - (ω² A (1 - μ²)) / Σ ] + ((1 - u)² / r_H) * [ ( 2M / Σ - (4Maω(1 - μ²)) / Σ ) * ( (1 - u) * (A_{,u} / A) - 1 ) + ((1 - u)² / r_H) * ( Σ_{,u} / Σ - A_{,u} / A ) ] Ψ_{,u} + ((1 - μ²) / (ΔΣ)) * { ω A (ω - 2Ω) * [ 2μ - (1 - μ²) * ( A_{,μ} / A - Σ_{,μ} / Σ ) ] - 2ωΩϖ² Σ (A_{,μ} / A) - ((2Mr_H) / (Σ(1 - u))) Σ_{,μ} } Ψ_{,μ} - ((ω' A (1 - μ²)) / Σ) (ω - Ω) * [ ((1 - u)⁴ / r_H²) Ψ_{,u}² + ((1 - μ²) / Δ) Ψ_{,μ}² ] = -(4Σ / Δ) I I'
 """
 #####------- functions -------#####
 def _Psi(Ψ_model, u, μ):
@@ -68,7 +68,12 @@ def singular_factor_Q(u, μ, ω, M, a):
   A = A_func(u, μ, M, a)
   s2 = 1.0 - μ**2
   return (1.0 - 2.0 * M * r / S + 4.0 * M * a * ω * r * s2 / S - ω**2 * A * s2 / S)
-# Metric-function derivatives obtained by automatic differentiation.
+def R_conf(u,M,a):  #For plotting in conformal coordinates
+  r = r_from_u(u,M,a)
+  a_tld = a / M
+  r_tld = r /M
+  R = 1/2 * (r_tld - 1 + jnp.sqrt(r_tld**2 - 2 * r_tld + a_tld**2))
+  return R
 def u_bound(μ, r_0, ν, M, a):
   """Inner u boundary of the paraboloidal domain (the last flux surface). The last flux surface r (1 - μ^{1/ν}) = r_0 in spherical coordinates maps to this u = (r - r_h) / r under r = r_h / (1 - u).  The monopole problem re-uses the same domain with a large r_0.
   """
