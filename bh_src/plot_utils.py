@@ -1,3 +1,59 @@
+"""
+Plotting utilities for the GRFFEPINN
+============================================
+Includes:
+- ``plot_collocs``: a scatter of the PDE collocation points, so you can see the training-point distribution before you start training.
+- ``plot_results``: a 1×3 comparison of exact solution, prediction, and pointwise absolute error, following the reference paper's figure layout.
+- ``plot_ω``:
+- ``plot_I``: Same as plot_ω, for I
+"""
+from __future__ import annotations
+import numpy as np
+import matplotlib.pyplot as plt
+import jax
+import jax.numpy as jnp
+import equinox as eqx
+from matplotlib.colors import LogNorm, SymLogNorm
+from matplotlib.ticker import FuncFormatter
+from .physics import u_bound, pde_residual
+plt.rcParams['mathtext.fontset']='cm'
+# ── Collocation-point scatter ────────────────────────────────────────────────
+def plot_collocs(#Scatter plot of PDE collocation points
+    uμ: jax.Array,
+    M: float = 1.0,
+    a: float = 0.9,
+    figsize: tuple[float, float] = (6.0, 6.0),
+    title: str = "PDE collocation points",):
+    pts = np.asarray(uμ)
+    u_vals = pts[:, 0]
+    μ_vals = pts[:, 1]
+    r_H = M + np.sqrt(M**2 - a**2)
+    r = r_H / (1.0 - u_vals)
+    sin_theta = np.sqrt(np.maximum(0.0, 1.0 - μ_vals**2))
+    x = r * sin_theta
+    z = r * μ_vals
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.scatter(x, z, s=5, color="darkolivegreen", alpha=0.3, label=f"PDE (N={pts.shape[0]})")
+    ax.set_aspect("equal")
+    ax.set_xlabel("x = r sin θ")
+    ax.set_ylabel("z = r cos θ")
+    ax.set_xlim(0,5)
+    ax.set_ylim(0,5)
+    ax.set_title(title)
+    ax.legend(loc="upper right", fontsize=9)
+    ax.grid(True, alpha=0.25)
+    fig.tight_layout()
+    return fig, ax
+# ── PDE residual on a set of points (chunked, jitted once) ────────────────────
+def _pde_residual_on_points(models, uμ, M, a, chunk=8192):
+  f = jax.jit(lambda p: pde_residual(models, p, M, a))
+  uμ = np.asarray(uμ); out = []
+  for i in range(0, uμ.shape[0], chunk):
+    blk = uμ[i:i + chunk]; pad = chunk - blk.shape[0]
+    if pad: blk = np.concatenate([blk, np.repeat(blk[-1:], pad, axis=0)], axis=0)
+    out.append(np.asarray(f(jnp.asarray(blk)))[:chunk - pad])
+  return np.concatenate(out)
+# ── Solution plot ──────────────────────────────────────
 def plot_results(
     models, M, a,
     domain=((0.0, 1.0), (0.0, 1.0)),
@@ -210,3 +266,77 @@ def plot_results(
     ax.grid(True, alpha=0.2)
     fig.tight_layout()
     return fig, ax
+def plot_loss(history, so_final=None, n_adam=None, figsize=(7.0, 4.5), title="Training loss"):
+  """history: (n_steps, 3) array, columns [pde, far, total].
+  so_final: optional (pde, far, total) tuple after the second-order stage."""
+  h = np.asarray(history)
+  steps = np.arange(1, h.shape[0] + 1)
+  fig, ax = plt.subplots(figsize=figsize)
+  ax.semilogy(steps, h[:, 0], label="PDE loss", lw=1.3)
+  ax.semilogy(steps, h[:, 1], label="Far-field loss", lw=1.3)
+  ax.semilogy(steps, h[:, 2], label="Total loss", lw=1.8, color="k")
+  if so_final is not None:
+    x_end = (n_adam if n_adam is not None else h.shape[0]) + 1
+    for val, c in zip(so_final, ["darkolivegreen", "darkgoldenrod", "k"]):
+      ax.plot(x_end, val, marker="*", ms=11, color=c, ls="none")
+    ax.plot([], [], marker="*", color="gray", ls="none", label="After 2nd-order")
+  ax.set_xlabel("Step")
+  ax.set_ylabel("Loss")
+  ax.set_title(title)
+  ax.grid(True, which="both", alpha=0.25)
+  ax.legend(fontsize=9)
+  fig.tight_layout()
+  return fig, ax
+# ── ω(Ψ) and I(Ψ) profile plots ──────────────────────────────────────────────
+def _normalized_profiles(models, n_pts, psi_range):
+    """Shared helper: return (psi_n, ω_n, I_n) as flat 1-D numpy arrays."""
+    psi_model, ω_model, I_model = models
+    Ω_H  = float(getattr(ω_model, "Ω_BH", 1.0))
+    Ψ_BH = float(getattr(psi_model, "Ψ_0", 1.0))
+    if Ψ_BH == 0.0:
+        Ψ_BH = 1.0
+    lo, hi = psi_range if psi_range is not None else (0.0, Ψ_BH)
+    psi = jnp.linspace(lo, hi, n_pts)
+    ω_vals = np.asarray(jax.vmap(ω_model)(psi)).reshape(-1)
+    I_vals = np.asarray(jax.vmap(I_model)(psi)).reshape(-1)
+    psi_n = np.asarray(psi).reshape(-1) / Ψ_BH
+    ω_n   = ω_vals / Ω_H
+    I_n   = np.abs(I_vals) / (Ω_H * Ψ_BH)
+    # Replace non-finite values so matplotlib can always autoscale
+    for a in (ω_n, I_n):
+      bad = ~np.isfinite(a)
+      if bad.any():
+        a[bad] = np.nan_to_num(a[bad], nan=0.0, posinf=0.0, neginf=0.0)
+    return psi_n, ω_n, I_n
+def _safe_tight_layout(fig):
+  try:
+    fig.tight_layout()
+  except Exception:
+    # Fallback: leave default subplot params
+    fig.subplots_adjust(left=0.16, right=0.97, top=0.90, bottom=0.16)
+def plot_ω(models, n_pts=400, psi_range=None, figsize=(6.0, 4.5), title=r"$ω(Ψ)$"):
+  """Normalized ω/Ω_H vs Ψ/Ψ_BH (matches the original monopole notebook)."""
+  psi_n, ω_n, _ = _normalized_profiles(models, n_pts, psi_range)
+  fig, ax = plt.subplots(figsize=figsize)
+  ax.plot(psi_n, ω_n, color="C0", lw=2.0)
+  ax.axhline(0.5, color="gray", linestyle=":", linewidth=1.2)
+  ax.set_xlabel(r"$\Psi / \Psi_{\rm BH}$", fontsize=13)
+  ax.set_ylabel(r"$\omega / \Omega_H$",      fontsize=13)
+  ax.set_xlim(0.0, 1.0)
+  ax.set_ylim(0.0, 1.0)
+  ax.set_title(title, fontsize=13)
+  ax.grid(True, alpha=0.25)
+  _safe_tight_layout(fig)
+  return fig, ax
+def plot_I(models, n_pts=400, psi_range=None, figsize=(6.0, 4.5), title=r"$I(Ψ)$"):
+  """Normalized |I|/(Ω_H Ψ_BH) vs Ψ/Ψ_BH (matches the original monopole notebook)."""
+  psi_n, _, I_n = _normalized_profiles(models, n_pts, psi_range)
+  fig, ax = plt.subplots(figsize=figsize)
+  ax.plot(psi_n, I_n, color="C3", lw=2.0)
+  ax.set_xlabel(r"$\Psi / \Psi_{\rm BH}$", fontsize=13)
+  ax.set_ylabel(r"$|I| / (\Omega_H \Psi_{\rm BH})$", fontsize=13)
+  ax.set_xlim(0.0, 1.0)
+  ax.set_title(title, fontsize=13)
+  ax.grid(True, alpha=0.25)
+  _safe_tight_layout(fig)
+  return fig, ax
