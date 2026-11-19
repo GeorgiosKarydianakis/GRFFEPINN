@@ -57,15 +57,17 @@ def _pde_residual_on_points(models, uμ, M, a, chunk=8192):
 def plot_results(models: tuple[eqx.Module, eqx.Module, eqx.Module] | eqx.Module, M: float, a: float,
   domain: tuple[tuple[float, float], ...] = ((0.0, 1.0), (0.0, 1.0)), n_grid: int = 300,
   n_contours: int = 15, x_max: float = 5.0, z_max: float = 5.0,
-  figsize: tuple[float, float] | None = None, mask_outside: bool = True, mesh: str = "psi", residual_signed: bool = False,
+  figsize: tuple[float, float] | None = None, mask_outside: bool = True, mesh: str = "psi_both", residual_signed: bool = False,
   cmap: str | None = None, res_chunk: int = 8192, lines_on_residual: bool = False,):
-  """mesh="both" (default): ONE figure showing the whole upper hemisphere, x in [-x_max, x_max].
-  LEFT half (x < 0) = PDE-residual mesh, RIGHT half (x > 0) = Ψ mesh + Ψ contour lines.
+  """mesh="both": ONE figure showing the whole upper hemisphere, x in [-x_max, x_max].
+  LEFT half (x < 0) = PDE-residual mesh, RIGHT half (x > 0) = Ψ mesh + Ψ contour lines.  The left half is only the mirror
+  image of the x > 0 quadrant (nothing is solved in a different area); x tick labels show |x|.
   Ergosphere, light surfaces (and, for PARA, the last flux surface) are drawn on both halves.
   mesh="psi" / "residual": single quadrant (x in [0, x_max]); the residual quadrant then also carries the Ψ contour lines.
   The residual needs the (Ψ, ω, I) tuple.  residual_signed=False -> log|residual|; True -> signed symlog, diverging colormap.
   lines_on_residual=True also draws the (mirrored) Ψ contour lines on the residual half.
-  For the PARA configuration (and mask_outside=True) everything outside the last flux surface is masked white."""
+  For the PARA configuration (and mask_outside=True) everything outside the last flux surface is masked (white).
+  "mesh=psi_both" (default): psi is mirrored on both halves"""
   if isinstance(models, tuple):
     psi_model = models[0]
     omega_model = models[1]
@@ -142,7 +144,7 @@ def plot_results(models: tuple[eqx.Module, eqx.Module, eqx.Module] | eqx.Module,
     A_grid = (R**2 + a**2)**2 - a**2 * Delta_grid * sin_theta**2
     Q = ( 1.0 - (2.0 * M * R) / Sigma_grid + (4.0 * M * a * omega_grid * R * sin_theta**2) / Sigma_grid - (omega_grid**2 * A_grid * sin_theta**2) / Sigma_grid)
   # 4. Plotting.  sign=+1: the computed quadrant (x >= 0);  sign=-1: its mirror image (x <= 0)
-  mirror = (mesh == "both")
+  mirror = mesh in ("both", "psi_both")
   if figsize is None:
     figsize = (13.0, 6.0) if mirror else (7.0, 6.0)
   fig, ax = plt.subplots(figsize=figsize)
@@ -164,17 +166,26 @@ def plot_results(models: tuple[eqx.Module, eqx.Module, eqx.Module] | eqx.Module,
       if label:
         ax.plot([], [], color="olive", linestyle="-", linewidth=1.6, label="Light Surfaces")
   if mirror:
-    pcm_res = _mesh(res_field, -1, res_cmap, res_norm)          # left half  : residual (mirrored)
-    pcm_psi = _mesh(pred, +1, cmap or "afmhot")                 # right half : Ψ
-    cb_res = fig.colorbar(pcm_res, ax=ax, location="left", fraction=0.046, pad=0.04); cb_res.set_label(res_label, fontsize=15)
-    cb_psi = fig.colorbar(pcm_psi, ax=ax, location="right", fraction=0.046, pad=0.04); cb_psi.set_label(r"$\Psi$", fontsize=15)
+    if mesh == "psi_both":
+      # Ψ on BOTH halves (mirrored); no residual involved
+      pcm_l = _mesh(pred, -1, cmap or "afmhot")               # left  : Ψ (mirrored)
+      pcm_r = _mesh(pred, +1, cmap or "afmhot")               # right : Ψ
+      cb_l = fig.colorbar(pcm_l, ax=ax, location="left", fraction=0.046, pad=0.04); cb_l.set_label(r"$\Psi$", fontsize=15)
+      cb_r = fig.colorbar(pcm_r, ax=ax, location="right", fraction=0.046, pad=0.04); cb_r.set_label(r"$\Psi$", fontsize=15)
+      title_str = rf"$\Psi$ (mirrored)   ($a={a:g}M$)"
+    else:
+      pcm_res = _mesh(res_field, -1, res_cmap, res_norm)      # left half  : residual (mirrored)
+      pcm_psi = _mesh(pred, +1, cmap or "afmhot")             # right half : Ψ
+      cb_res = fig.colorbar(pcm_res, ax=ax, location="left", fraction=0.046, pad=0.04); cb_res.set_label(res_label, fontsize=15)
+      cb_psi = fig.colorbar(pcm_psi, ax=ax, location="right", fraction=0.046, pad=0.04); cb_psi.set_label(r"$\Psi$", fontsize=15)
+      title_str = rf"PDE residual (left)  |  $\Psi$ (right)   ($a={a:g}M$)"
     ax.add_patch(plt.Circle((0, 0), r_H, color="black", zorder=10))      # Black hole interior
     _lines(+1)
-    if lines_on_residual: _lines(-1)
+    if mesh == "psi_both" or lines_on_residual: _lines(-1)
     _overlays(+1, True); _overlays(-1, False)
     ax.set_xlim(-x_max, x_max)
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{abs(v):g}"))
-    ax.set_title(rf"PDE residual (left)  |  $\Psi$ (right)   ($a={a:g}M$)", fontsize=17)
+    ax.set_title(title_str, fontsize=17)
   else:
     if mesh == "psi":
       pcm = _mesh(pred, +1, cmap or "afmhot"); cbar_label, title, lines = r"$\Psi$", rf"$\Psi$ ($a={a:g}M$)", True
