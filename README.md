@@ -33,5 +33,11 @@ GRFFEPINN/
     ├── training.py    # Main, second order optimization training
     ├── utils.py       # aliases
     └── plot_utils.py  # Definition of all visual-related functions
-TODO!
 ```
+## Performing a single experiment
+In `config.py`, set lists for the parameters you want to explore. To perform a single experiment, simply run `main.py`. The **first** element of each list in `config.py` will be used. 
+## Performing multiple experiments
+Running `sweep.py` **sequentially** sweeps through all elements in the lists. The option ``--no-cycle-plots`` is recommended if several experiments are to be conducted. The option `--dry-run`` lists the runs without performing them.
+## Citation
+
+Todo
