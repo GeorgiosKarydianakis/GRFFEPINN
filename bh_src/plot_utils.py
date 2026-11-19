@@ -219,10 +219,7 @@ def plot_results(
                         label="Light Surfaces")
     if mirror:
         if mesh == "psi_both":
-            pcm_l = _mesh(pred, -1, cmap or "afmhot")
             pcm_r = _mesh(pred, +1, cmap or "afmhot")
-            cb_l = fig.colorbar(pcm_l, ax=ax, location="left",
-                                fraction=0.046, pad=0.04); cb_l.set_label(r"$\Psi$", fontsize=15)
             cb_r = fig.colorbar(pcm_r, ax=ax, location="right",
                                 fraction=0.046, pad=0.04); cb_r.set_label(r"$\Psi$", fontsize=15)
             title_str = rf"$\Psi$  ($a={a:g}M$)"
