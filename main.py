@@ -1,10 +1,10 @@
 #!/usr/bin/env python
 """
-main.py -- one run of the GRFFEPINN workflow (sample -> build nets -> supervised pre-training -> alternating second-order cycles -> plots -> save).  Same pipeline as bhX.ipynb.
+main.py -- one run of the GRFFEPINN workflow (sample -> build nets -> supervised pre-training -> alternating second-order cycles -> plots -> save).
 
 Every parameter is an optional flag; if a flag is omitted its default is the FIRST entry of the matching list in config.py.  Examples:
     python main.py --help
-    python main.py                                   # all defaults from config.py
+    python main.py  # all defaults from config.py
     python main.py --conf MONO --a 0.95 --n-cycles 10
     python main.py --conf PARA --r0 5 --nu 0.5 --lambda-znajek 1.0 --no-cycle-plots
 """
@@ -36,8 +36,11 @@ SPEC = [
     dict(dest="n_pde", type=int, help="number of interior collocation points"),
     dict(dest="n_far", type=int, help="number of far-field points"),
     dict(dest="n_r", type=int, help="number of horizon (Znajek) points"),
+    dict(dest="n_axis", type=int, help="number of axis (μ = 1) BC points (used when ANSATZE = False)"),
+    dict(dest="n_bc", type=int, help="number of u_bound(μ) BC points (used when ANSATZE = False)"),
     dict(dest="lambda_far", type=float, help="weight of the far-field loss"),
     dict(dest="lambda_znajek", type=float, help="weight of the horizon Znajek loss (0 = off)"),
+    dict(dest="lambda_bc", type=float, help="weight of the BC terms (used when ANSATZE = False)"),
     dict(dest="eps_u", type=float, help="epsilon_u: u-margin of the domain / far-field / horizon points"),
     dict(dest="eps_mu", type=float, help="epsilon_mu: mu-margin of the domain"),
     dict(dest="n_pretrain", type=int, help="Adam steps of the supervised pre-training (0 = skip)"),
@@ -69,8 +72,7 @@ class _Formatter(argparse.ArgumentDefaultsHelpFormatter):
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="main.py", formatter_class=_Formatter,
-                                description="One run of the bhX workflow. Omitted flags fall back to the first entry of "
-                                            "the corresponding list in config.py.")
+                                description="One run of the GRFFEPINN workflow. Omitted flags fall back to the first entry of the corresponding list in config.py.")
     g = p.add_argument_group("problem / training parameters (defaults = first entry of each list in config.py)")
     conf_default = cfg.CONF[0]
     for s in SPEC:
@@ -91,11 +93,11 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--out-dir", default=cfg.OUT_DIR, help="parent directory of the run folder")
     o.add_argument("--name", default=None, help="run-folder name (default: auto, built from the main parameters + a hash)")
     o.add_argument("--plots", action=argparse.BooleanOptionalAction, default=cfg.PLOTS, help="write the figures")
-    o.add_argument("--cycle-plots", action=argparse.BooleanOptionalAction, default=cfg.CYCLE_PLOTS,
-                   help="write a figure after every cycle")
+    o.add_argument("--cycle-plots", action=argparse.BooleanOptionalAction, default=cfg.CYCLE_PLOTS, help="write a figure after every cycle")
     o.add_argument("--save-model", action=argparse.BooleanOptionalAction, default=cfg.SAVE_MODEL, help="write models.eqx")
     o.add_argument("--grid-cycle", type=int, default=cfg.GRID_CYCLE, help="plot grid of the per-cycle figures")
     o.add_argument("--grid-final", type=int, default=cfg.GRID_FINAL, help="plot grid of the final figure")
+    o.add_argument("--ansatze", action=argparse.BooleanOptionalAction, default=cfg.ANSATZE, help="hard BCs in the models (True) vs soft BC losses (False)")
     return p
 
 def resolve_params(ns: argparse.Namespace) -> dict:
@@ -117,17 +119,20 @@ def validate(p: dict) -> None:
     A, B = set(p["phase_a"]), set(p["phase_b"])
     if (A | B) != set(PHASE_MODELS) or (A & B):
         raise ValueError("phase_a and phase_b must be disjoint and together cover psi, omega, i")
-    for k in ("n_hidden", "num_layers", "n_pde", "n_far", "n_r"):
-        if p[k] < 1: raise ValueError(f"{k} must be >= 1")
     if not (0 < p["eps_u"] < 0.5 and 0 < p["eps_mu"] < 0.5):
         raise ValueError("eps_u and eps_mu must lie in (0, 0.5)")
-
-def run_name(p: dict) -> str:
-    key = json.dumps({k: p[k] for k in PARAM_KEYS}, sort_keys=True, default=list)
+    for k in ("n_hidden", "num_layers", "n_pde", "n_far", "n_r", "n_axis", "n_bc"):
+        if p[k] < 1: raise ValueError(f"{k} must be >= 1")
+def run_name(p: dict, ansatze: bool | None = None) -> str:
+    a = cfg.ANSATZE if ansatze is None else ansatze
+    key_data = {k: p[k] for k in PARAM_KEYS}
+    if not a:
+        key_data["_raw_networks"] = True
+    key = json.dumps(key_data, sort_keys=True, default=list)
     h = hashlib.sha1(key.encode()).hexdigest()[:8]
     return f"{p['conf']}_M{p['M']:g}_a{p['a']:g}_{p['method']}_{h}"
 
-# ── helpers for the alternating cycles (same logic as the notebook) ─────────────────────────────
+# ── helpers for the alternating cycles ─────────────────────────────
 def split_models(models, active):
     """-> (trainable models, frozen models)."""
     act = tuple(m for n, m in zip(PHASE_MODELS, models) if n in active)
@@ -139,33 +144,27 @@ def merge_models(act, fro, active):
     ia, ifr = iter(act), iter(fro)
     return tuple(next(ia) if n in active else next(ifr) for n in PHASE_MODELS)
 
-def make_second_order_solve(active, solver, max_steps, M, a, lam_far, lam_znajek):
-    """Compiled solver minimising total_loss over the `active` models only."""
+def make_second_order_solve(active, solver, max_steps, M, a, lam_far, lam_znajek, lam_bc):
     import equinox as eqx
     import optimistix as optx
     from bh_src.physics import total_loss
-
     def loss(p, args):
-        st, fro, uμ_pde, uμ_far, uμ_R = args
+        st, fro, uμ_pde, uμ_far, uμ_R, uμ_axis, uμ_bc = args
         models = merge_models(eqx.combine(p, st), fro, active)
-        return total_loss(models, uμ_pde, uμ_far, uμ_R, M, a, lam_far, lam_znajek)
-
+        return total_loss(models, uμ_pde, uμ_far, uμ_R, M, a, lam_far, lam_znajek, uμ_axis=uμ_axis, uμ_bc=uμ_bc, λ_bc=lam_bc)
     @eqx.filter_jit
-    def solve(p, st, fro, uμ_pde, uμ_far, uμ_R):
-        return optx.minimise(loss, solver, p, args=(st, fro, uμ_pde, uμ_far, uμ_R), max_steps=max_steps, throw=False)
+    def solve(p, st, fro, uμ_pde, uμ_far, uμ_R, uμ_axis, uμ_bc):
+        return optx.minimise(loss, solver, p, args=(st, fro, uμ_pde, uμ_far, uμ_R, uμ_axis, uμ_bc), max_steps=max_steps, throw=False)
     return solve
 
-def train_cycles_second_order(models, uμ_pde, uμ_far, uμ_R, M, a, *, phase_a, phase_b, n_cycles, steps_a, steps_b,
-                              method, rtol, atol, lam_far, lam_znajek, on_cycle_end=None):
-    """Second order, alternating phase A -> phase B for n_cycles.  Returns (models, rows) with
-    rows = [(cycle, phase, pde, far, znajek, total), ...] (loss after every phase)."""
+def train_cycles_second_order(models, uμ_pde, uμ_far, uμ_R, uμ_axis, uμ_bc, M, a, *, phase_a, phase_b, n_cycles, steps_a, steps_b,  method, rtol, atol, lam_far, lam_znajek, lam_bc, on_cycle_end=None):
     import numpy as np
     import equinox as eqx
     from bh_src.physics import total_loss_aux
     from bh_src.training import _make_solver
     solver = _make_solver(method=method, rtol=rtol, atol=atol)
     phases = [dict(label=label, names=tuple(names), n=n,
-                   solve=make_second_order_solve(tuple(names), solver, n, M, a, lam_far, lam_znajek))
+                   solve=make_second_order_solve(tuple(names), solver, n, M, a, lam_far, lam_znajek, lam_bc))
               for label, names, n in (("A", phase_a, steps_a), ("B", phase_b, steps_b)) if n > 0]
     rows, t0 = [], time.time()
     for cycle in range(1, n_cycles + 1):
@@ -174,29 +173,27 @@ def train_cycles_second_order(models, uμ_pde, uμ_far, uμ_R, M, a, *, phase_a,
             names = ph["names"]
             act, fro = split_models(models, names)
             p, st = eqx.partition(act, eqx.is_inexact_array)
-            sol = ph["solve"](p, st, fro, uμ_pde, uμ_far, uμ_R)
+            sol = ph["solve"](p, st, fro, uμ_pde, uμ_far, uμ_R, uμ_axis, uμ_bc)
             models = merge_models(eqx.combine(sol.value, st), fro, names)
-            _, comps = total_loss_aux(models, uμ_pde, uμ_far, uμ_R, M, a, lam_far, lam_znajek)
-            l = np.asarray(comps)
+            _, comps = total_loss_aux(models, uμ_pde, uμ_far, uμ_R, M, a, lam_far, lam_znajek, uμ_axis=uμ_axis, uμ_bc=uμ_bc, λ_bc=lam_bc)
+            l = np.asarray(comps)  # [pde, far, znajek, bc, total]
             n_done = sol.stats.get("num_steps", "?")
             rows.append((cycle, ph["label"], *map(float, l)))
             print(f"  Phase {ph['label']} {names}: {n_done}/{ph['n']} steps | PDE {l[0]:.3e} | far {l[1]:.3e} | "
-                  f"Znajek {l[2]:.3e} | total {l[3]:.3e} | {(time.time() - t0) / 60:.1f} min", flush=True)
+                  f"Znajek {l[2]:.3e} | BC {l[3]:.3e} | total {l[4]:.3e} | {(time.time() - t0) / 60:.1f} min", flush=True)
         if on_cycle_end is not None:
             on_cycle_end(cycle, models)
     return models, rows
 
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
-def run(p: dict, *, out_dir=None, name=None, plots=None, cycle_plots=None, save_model_=None,
-        grid_cycle=None, grid_final=None) -> dict:
-    """Execute one run with the parameter dict `p` (keys = PARAM_KEYS).  Returns the results dict
-    (also written to <run_dir>/results.json)."""
+def run(p: dict, *, out_dir=None, name=None, plots=None, cycle_plots=None, save_model_=None, grid_cycle=None, grid_final=None, ansatze=None) -> dict:
     out_dir = cfg.OUT_DIR if out_dir is None else out_dir
     plots = cfg.PLOTS if plots is None else plots
     cycle_plots = cfg.CYCLE_PLOTS if cycle_plots is None else cycle_plots
     save_model_ = cfg.SAVE_MODEL if save_model_ is None else save_model_
     grid_cycle = cfg.GRID_CYCLE if grid_cycle is None else grid_cycle
     grid_final = cfg.GRID_FINAL if grid_final is None else grid_final
+    ansatze = cfg.ANSATZE if ansatze is None else ansatze
     validate(p)
 
     os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
@@ -209,27 +206,26 @@ def run(p: dict, *, out_dir=None, name=None, plots=None, cycle_plots=None, save_
     jax.config.update("jax_enable_x64", True)
     from bh_src import (ΨMLP, ΩMLP, IMLP, sample_pde_collocs, sample_far_collocs, sample_R_collocs, pretrain,
                         plot_collocs, plot_results, save_model, plot_ω, plot_I)
-    from bh_src.sampling import sample_pde_collocs_para, sample_far_collocs_para, sample_R_collocs_para
+    from bh_src.sampling import sample_pde_collocs_para, sample_far_collocs_para, sample_R_collocs_para, sample_axis_points, sample_bc_points
     from bh_src.physics import total_loss_aux, pde_loss, far_loss, ZnajekR_loss
 
     t_start = time.time()
     conf, M = p["conf"], p["M"]
-    a = p["a"] * M                                           # physical spin (notebook: a = 0.9 * M)
+    a = p["a"] * M                                           # physical spin
     R_0, NU = p["r0"], p["nu"]
     eps_u, eps_mu = p["eps_u"], p["eps_mu"]
     DOMAIN = [(eps_u, 1.0 - eps_u), (eps_mu, 1.0 - eps_mu)]
-
-    run_dir = pathlib.Path(out_dir) / (name or run_name(p))
+    run_dir = pathlib.Path(out_dir) / (name or run_name(p, ansatze=ansatze))
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "params.json").write_text(json.dumps({k: p[k] for k in PARAM_KEYS}, indent=2, default=list))
+    (run_dir / "params.json").write_text(json.dumps({**{k: p[k] for k in PARAM_KEYS}, "_ansatze": ansatze}, indent=2, default=list))
     print(f"Run dir: {run_dir}")
-    print("Parameters: " + ", ".join(f"{k}={p[k]}" for k in PARAM_KEYS), flush=True)
+    print("Parameters: " + ", ".join(f"{k}={p[k]}" for k in PARAM_KEYS) + f", ansatze={ansatze}", flush=True)
 
     def save_fig(fig, fname, **kw):
         fig.savefig(run_dir / fname, **kw)
         plt.close(fig)
 
-    # 1. collocation points (same keys / branches as the notebook)
+    # 1. collocation points
     key = jax.random.PRNGKey(p["seed"])
     key, key_pts = jax.random.split(key)
     if conf == "PARA":
@@ -244,15 +240,16 @@ def run(p: dict, *, out_dir=None, name=None, plots=None, cycle_plots=None, save_
     if plots:
         fig, _ = plot_collocs(uμ_pde, M=M, a=a)
         save_fig(fig, "collocs.pdf")
-
+    # BC point sets (used only when ansatze=False)
+    key, k_axis, k_bc = jax.random.split(key, 3)
+    uμ_axis = sample_axis_points(p["n_axis"], eps_u, eps_mu, M, a, k_axis)
+    uμ_bc   = sample_bc_points(p["n_bc"],   eps_mu, R_0, NU, M, a, k_bc)
     # 2. networks
     key, k_psi, k_omega, k_i = jax.random.split(key, 4)
-    Ψ_model = ΨMLP(in_dim=2, n_hidden=p["n_hidden"], num_layers=p["num_layers"], conf=conf, Ψ_0=1.0,
-                   r_0=R_0, ν=NU, M=M, a=a, key=k_psi)
-    ω_model = ΩMLP(in_dim=1, n_hidden=p["n_hidden"], num_layers=p["num_layers"], M=M, a=a, key=k_omega)
-    I_model = IMLP(in_dim=1, n_hidden=p["n_hidden"], num_layers=p["num_layers"], key=k_i)
-    models = (Ψ_model, ω_model, I_model)
-
+    Ψ_model = ΨMLP(in_dim=2, n_hidden=p["n_hidden"], num_layers=p["num_layers"], conf=conf, Ψ_0=1.0, r_0=R_0, ν=NU, M=M, a=a, ansatz=ansatze, key=k_psi)
+    ω_model = ΩMLP(in_dim=1, n_hidden=p["n_hidden"], num_layers=p["num_layers"], M=M, a=a, ansatz=ansatze, key=k_omega)
+    I_model = IMLP(in_dim=1, n_hidden=p["n_hidden"], num_layers=p["num_layers"], ansatz=ansatze, key=k_i)
+    models = (Ψ_model, ω_model, I_model) 
     # 3. supervised pre-training
     pre_info, t_pre = {}, 0.0
     if p["n_pretrain"] > 0:
@@ -278,17 +275,18 @@ def run(p: dict, *, out_dir=None, name=None, plots=None, cycle_plots=None, save_
 
     t0 = time.time()
     models, rows = train_cycles_second_order(
-        models, uμ_pde, uμ_far, uμ_R, M, a, phase_a=p["phase_a"], phase_b=p["phase_b"], n_cycles=p["n_cycles"],
+        models, uμ_pde, uμ_far, uμ_R, uμ_axis, uμ_bc, M, a,
+        phase_a=p["phase_a"], phase_b=p["phase_b"], n_cycles=p["n_cycles"],
         steps_a=p["steps_a"], steps_b=p["steps_b"], method=p["method"], rtol=p["rtol"], atol=p["atol"],
-        lam_far=p["lambda_far"], lam_znajek=p["lambda_znajek"],
+        lam_far=p["lambda_far"], lam_znajek=p["lambda_znajek"], lam_bc=p["lambda_bc"],
         on_cycle_end=on_cycle_end if (plots and cycle_plots) else None)
     t_train = time.time() - t0
 
     # 5. final losses (components evaluated on the training points)
-    total, comps = total_loss_aux(models, uμ_pde, uμ_far, uμ_R, M, a, p["lambda_far"], p["lambda_znajek"])
+    total, comps = total_loss_aux(models, uμ_pde, uμ_far, uμ_R, M, a, p["lambda_far"], p["lambda_znajek"],
+                                  uμ_axis=uμ_axis, uμ_bc=uμ_bc, λ_bc=p["lambda_bc"])
     final = dict(pde=float(pde_loss(models, uμ_pde, M, a)), far=float(far_loss(models, uμ_far, M, a)),
-                 znajek=float(ZnajekR_loss(models, uμ_R, M, a)), total=float(total))
-    print(f"\nfinal {p['method']} losses: " + " | ".join(f"{k} {v:.3e}" for k, v in final.items()), flush=True)
+                 znajek=float(ZnajekR_loss(models, uμ_R, M, a)), bc=float(comps[3]), total=float(total))
 
     # 6. figures + model
     if plots:
@@ -309,8 +307,10 @@ def run(p: dict, *, out_dir=None, name=None, plots=None, cycle_plots=None, save_
         print(f"Saved models to {run_dir / 'models.eqx'}")
 
     results = dict(
-        name=run_dir.name, status="ok", params={k: p[k] for k in PARAM_KEYS}, final=final, pretrain=pre_info,
-        history=[dict(cycle=r[0], phase=r[1], pde=r[2], far=r[3], znajek=r[4], total=r[5]) for r in rows],
+        name=run_dir.name, status="ok",
+        params={**{k: p[k] for k in PARAM_KEYS}, "ansatze": ansatze},
+        final=final, pretrain=pre_info,
+        history=[dict(cycle=r[0], phase=r[1], pde=r[2], far=r[3], znajek=r[4], bc=r[5], total=r[6]) for r in rows],
         time_s=dict(pretrain=t_pre, train=t_train, total=time.time() - t_start))
     (run_dir / "results.json").write_text(json.dumps(results, indent=2, default=list))
     return results
@@ -325,14 +325,15 @@ def main(argv=None) -> int:
     ns = build_parser().parse_args(argv)
     p = resolve_params(ns)
     validate(p)
-    run_dir = pathlib.Path(ns.out_dir) / (ns.name or run_name(p))
+    run_dir = pathlib.Path(ns.out_dir) / (ns.name or run_name(p, ansatze=ns.ansatze))
     run_dir.mkdir(parents=True, exist_ok=True)
-    with open(run_dir / "log.txt", "w") as fh:               # mirror everything printed into <run_dir>/log.txt
+    with open(run_dir / "log.txt", "w") as fh:
         old_out, old_err = sys.stdout, sys.stderr
         sys.stdout, sys.stderr = _Tee(old_out, fh), _Tee(old_err, fh)
         try:
             run(p, out_dir=ns.out_dir, name=ns.name, plots=ns.plots, cycle_plots=ns.cycle_plots,
-                save_model_=ns.save_model, grid_cycle=ns.grid_cycle, grid_final=ns.grid_final)
+                save_model_=ns.save_model, grid_cycle=ns.grid_cycle, grid_final=ns.grid_final,
+                ansatze=ns.ansatze)
         finally:
             sys.stdout, sys.stderr = old_out, old_err
     return 0

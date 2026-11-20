@@ -24,7 +24,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import main as runner
 
-CSV_FIELDS = ["run", "status", "wall_s"] + runner.PARAM_KEYS + ["final_pde", "final_far", "final_znajek", "final_total"]
+CSV_FIELDS = ["run", "status", "wall_s"] + runner.PARAM_KEYS + ["final_pde", "final_far", "final_znajek", "final_bc", "final_total"]
 
 def expand(config) -> list[dict]:
     """All parameter combinations (Cartesian product of every list in `config`); invalid ones are skipped."""
@@ -55,7 +55,7 @@ def cli_args(p: dict) -> list[str]:
 def csv_row(name, status, wall, p, results) -> dict:
     row = {"run": name, "status": status, "wall_s": f"{wall:.1f}", **{k: (" ".join(p[k]) if isinstance(p[k], tuple) else p[k]) for k in runner.PARAM_KEYS}}
     fin = (results or {}).get("final", {})
-    for k in ("pde", "far", "znajek", "total"):
+    for k in ("pde", "far", "znajek", "bc", "total"):
         row[f"final_{k}"] = fin.get(k, "")
     return row
 
@@ -74,6 +74,7 @@ def main(argv=None) -> int:
     ap.add_argument("--plots", action=argparse.BooleanOptionalAction, default=None, help="write figures (default: config)")
     ap.add_argument("--cycle-plots", action=argparse.BooleanOptionalAction, default=None, help="per-cycle figures (default: config)")
     ap.add_argument("--save-model", action=argparse.BooleanOptionalAction, default=None, help="write models.eqx (default: config)")
+    ap.add_argument("--ansatze", action=argparse.BooleanOptionalAction, default=None, help="hard BCs in the models (True) vs soft BC losses (False); default: config")
     ns = ap.parse_args(argv)
 
     config = importlib.import_module(ns.config)
@@ -97,7 +98,7 @@ def main(argv=None) -> int:
         if new_csv:
             writer.writeheader()
         for i, p in enumerate(runs, 1):
-            name = runner.run_name(p)
+            name = runner.run_name(p, ansatze=ns.ansatze)
             res_file = out_dir / name / "results.json"
             if res_file.exists() and not ns.force:
                 print(f"\n[{i}/{len(runs)}] {name}: already done, skipping")
@@ -107,8 +108,8 @@ def main(argv=None) -> int:
             t0 = time.time(); results, status = None, "ok"
             if ns.inprocess:
                 try:
-                    results = runner.run(p, out_dir=str(out_dir), name=name, plots=ns.plots, cycle_plots=ns.cycle_plots,
-                                         save_model_=ns.save_model)
+                    results = runner.run(p, out_dir=str(out_dir), name=name, plots=ns.plots,
+                                         cycle_plots=ns.cycle_plots, save_model_=ns.save_model, ansatze=ns.ansatze)
                 except Exception as e:                      # keep sweeping
                     status = f"failed: {type(e).__name__}: {e}"
                 finally:
@@ -119,11 +120,10 @@ def main(argv=None) -> int:
                         pass
             else:
                 cmd = [sys.executable, str(HERE / "main.py"), *cli_args(p), "--out-dir", str(out_dir), "--name", name]
-                for flag, val in (("plots", ns.plots), ("cycle-plots", ns.cycle_plots), ("save-model", ns.save_model)):
+                for flag, val in (("plots", ns.plots), ("cycle-plots", ns.cycle_plots), ("save-model", ns.save_model), ("ansatze", ns.ansatze)):
                     if val is not None:
                         cmd.append(f"--{flag}" if val else f"--no-{flag}")
-                proc = subprocess.run(cmd, cwd=HERE, stdout=subprocess.DEVNULL if ns.quiet else None,
-                                      stderr=subprocess.DEVNULL if ns.quiet else None)
+                proc = subprocess.run(cmd, cwd=HERE, stdout=subprocess.DEVNULL if ns.quiet else None, stderr=subprocess.DEVNULL if ns.quiet else None)
                 if proc.returncode != 0:
                     status = f"failed: exit code {proc.returncode} (see {name}/log.txt)"
                 elif res_file.exists():
