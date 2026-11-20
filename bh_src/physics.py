@@ -8,7 +8,7 @@ import equinox as eqx
 """
 ====================================
 Governing equation on [(0,1),(1,0)]:
-  { ((1 - u)⁴ / r_H²) Ψ_{,uu} + ((1 - μ²) / Δ) Ψ_{,μμ} + ((1 - u)³ / r_H²) * [ (1 - u) * (A_{,u} / A - Σ_{,u} / Σ) - 2 ] Ψ_{,u} } * [ 1 - (2Mr_H) / (Σ(1 - u)) + (4M a ω r_H (1 - μ²)) / (Σ(1 - u)) - (ω² A (1 - μ²)) / Σ ] + ((1 - u)² / r_H) * [ ( 2M / Σ - (4Maω(1 - μ²)) / Σ ) * ( (1 - u) * (A_{,u} / A) - 1 ) + ((1 - u)² / r_H) * ( Σ_{,u} / Σ - A_{,u} / A ) ] Ψ_{,u} + ((1 - μ²) / (ΔΣ)) * { ω A (ω - 2Ω) * [ 2μ - (1 - μ²) * ( A_{,μ} / A - Σ_{,μ} / Σ ) ] - 2ωΩϖ² Σ (A_{,μ} / A) - ((2Mr_H) / (Σ(1 - u))) Σ_{,μ} } Ψ_{,μ} - ((ω' A (1 - μ²)) / Σ) (ω - Ω) * [ ((1 - u)⁴ / r_H²) Ψ_{,u}² + ((1 - μ²) / Δ) Ψ_{,μ}² ] = -(4Σ / Δ) I I'
+  { ((1 - u)⁴ / r_H²) Ψ_{,uu} + ((1 - μ²) / Δ) Ψ_{,μμ} + ((1 - u)³ / r_H²) * [ (1 - u) * (A_{,u} / A - Σ_{,u} / Σ) - 2 ] Ψ_{,u} } * [ 1 - (2Mr_H) / (Σ(1 - u)) + (4M a ω r_H (1 - μ²)) / (Σ(1 - u)) - (ω² A (1 - μ²)) / Σ ] + ((1 - u)² / r_H) * [ ( 2M / Σ - (4Maω(1 - μ²)) / Σ ) * ( (1 - u) * (A_{,u} / A) - 1 ) + ((1 - u)² / r_H) * ( Σ_{,u} / Σ - A_{,u} / A ) ] Ψ_{,u} + ((1 - μ²) / (ΔΣ)) * { ω A (ω - 2Ω) * [ 2μ - (1 - μ²) * ( A_{,μ} / A - Σ_{,μ} / Σ ) ] - 2ωΩϖ² Σ (A_{,μ} / A) + ((2Mr_H) / (Σ(1 - u))) Σ_{,μ} } Ψ_{,μ} - ((ω' A (1 - μ²)) / Σ) (ω - Ω) * [ ((1 - u)⁴ / r_H²) Ψ_{,u}² + ((1 - μ²) / Δ) Ψ_{,μ}² ] = -(4Σ / Δ) I I'
 """
 #####------- functions -------#####
 def _Psi(Ψ_model, u, μ):
@@ -152,15 +152,62 @@ def ZnajekR_residual(models: tuple[eqx.Module, eqx.Module, eqx.Module], uμ: jax
   return jax.vmap(resid_fn)(uμ)
 def ZnajekR_loss(models: tuple[eqx.Module, eqx.Module, eqx.Module], uμ_R: jax.Array, M: float, a: float) -> jax.Array:
   return jnp.mean(ZnajekR_residual(models, uμ_R, M, a)**2)
+#####------- Soft boundary conditions (used when ansatz=False)-------#####
+def axis_bc_loss(models, uμ_axis: jax.Array, M: float, a: float) -> jax.Array:
+  """Ψ = 0 on the axis (μ = 1)."""
+  psi_model = models[0]
+  def scalar_psi(pt):
+    return jnp.squeeze(psi_model(jnp.array([pt[0], pt[1]])))
+  Ψ = jax.vmap(scalar_psi)(uμ_axis)
+  return jnp.mean(Ψ ** 2)
+def far_dirichlet_loss(models, uμ_bc: jax.Array, M: float, a: float) -> jax.Array:
+  """Ψ(u_bound(μ), μ) = Ψ_0."""
+  psi_model = models[0]
+  def scalar_psi(pt):
+    return jnp.squeeze(psi_model(jnp.array([pt[0], pt[1]])))
+  Ψ = jax.vmap(scalar_psi)(uμ_bc)
+  return jnp.mean((Ψ - psi_model.Ψ_0) ** 2)
+def omega_bc_loss(models, M: float, a: float) -> jax.Array:
+  """Ω(Ψ=0) = Ω_BH/2."""
+  omega_model = models[1]
+  ω0 = jnp.squeeze(omega_model(jnp.zeros(1)))
+  return (ω0 - 0.5 * Ω_BH(M, a)) ** 2
+def I_bc_loss(models) -> jax.Array:
+  """I(Ψ=0) = 0."""
+  I_model = models[2]
+  I0 = jnp.squeeze(I_model(jnp.zeros(1)))
+  return I0 ** 2
 def total_loss(
-  models: tuple[eqx.Module, eqx.Module, eqx.Module], uμ_pde: jax.Array, uμ_far: jax.Array, uμ_R: jax.Array, M: float, a: float, λ_far: float = 1.0, λ_ZnajekR: float = 0.0) -> jax.Array:
-  loss_pde = pde_loss(models, uμ_pde, M, a)
-  loss_far = far_loss(models, uμ_far, M, a)
-  loss_ZnajekR = ZnajekR_loss(models, uμ_R, M, a)
-  return loss_pde + λ_far * loss_far + λ_ZnajekR * loss_ZnajekR
-def total_loss_aux(models, uμ_pde, uμ_far, uμ_R, M, a, λ_far: float = 1.0, λ_ZnajekR: float = 1.0):
-  lp = pde_loss(models, uμ_pde, M, a)
-  lf = far_loss(models, uμ_far, M, a)
-  lR = ZnajekR_loss(models, uμ_R, M, a)
-  total = lp + λ_far * lf + λ_ZnajekR * lR
-  return total, jnp.stack([lp, lf, lR, total])   # aux: (3,) array
+  models, uμ_pde, uμ_far, uμ_R, M, a,
+  λ_far: float = 1.0, λ_ZnajekR: float = 0.0,
+  uμ_axis: jax.Array | None = None, uμ_bc: jax.Array | None = None,
+  λ_bc: float = 1.0,
+) -> jax.Array:
+  loss = (pde_loss(models, uμ_pde, M, a)
+          + λ_far * far_loss(models, uμ_far, M, a)
+          + λ_ZnajekR * ZnajekR_loss(models, uμ_R, M, a))
+  if not models[0].ansatz and uμ_axis is not None and uμ_bc is not None:
+    loss = loss + λ_bc * (
+        axis_bc_loss(models, uμ_axis, M, a)
+        + far_dirichlet_loss(models, uμ_bc, M, a)
+        + omega_bc_loss(models, M, a)
+        + I_bc_loss(models))
+  return loss
+def total_loss_aux(
+  models, uμ_pde, uμ_far, uμ_R, M, a,
+  λ_far: float = 1.0, λ_ZnajekR: float = 0.0,
+  uμ_axis: jax.Array | None = None, uμ_bc: jax.Array | None = None,
+  λ_bc: float = 1.0,
+):
+  lp  = pde_loss(models, uμ_pde, M, a)
+  lf  = far_loss(models, uμ_far, M, a)
+  lR  = ZnajekR_loss(models, uμ_R, M, a)
+  if not models[0].ansatz and uμ_axis is not None and uμ_bc is not None:
+    lbc = (axis_bc_loss(models, uμ_axis, M, a)
+           + far_dirichlet_loss(models, uμ_bc, M, a)
+           + omega_bc_loss(models, M, a)
+           + I_bc_loss(models))
+  else:
+    lbc = jnp.asarray(0.0)
+  total = lp + λ_far * lf + λ_ZnajekR * lR + λ_bc * lbc
+  return total, jnp.stack([lp, lf, lR, lbc, total])   # aux: (5,)

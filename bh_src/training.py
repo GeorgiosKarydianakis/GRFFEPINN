@@ -68,23 +68,28 @@ def train_second_order(
     M: float,
     a: float,
     *,
+    uμ_axis: jax.Array | None = None,
+    uμ_bc: jax.Array | None = None,
     method: str = "ssbroyden",
     max_steps: int = 5000,
     rtol: float = 1e-9,
     atol: float = 1e-11,
     λ_far: float = 1.0,
-    λ_R: float = 0.0,
+    λ_ZnajekR: float = 0.0,
+    λ_bc: float = 1.0,
 ) -> tuple[tuple[eqx.Module, eqx.Module, eqx.Module], float]:
     """Second-order fine-tuning via `optimistix.minimise`."""
     params, static = eqx.partition(models, eqx.is_inexact_array)
     def _loss(params: Any, static_arg: Any) -> jax.Array:
       m = eqx.combine(params, static_arg)
-      return total_loss(m, uμ_pde, uμ_far, uμ_R, M, a, λ_far)
+      return total_loss(m, uμ_pde, uμ_far, uμ_R, M, a,
+                        λ_far=λ_far, λ_ZnajekR=λ_ZnajekR,
+                        uμ_axis=uμ_axis, uμ_bc=uμ_bc, λ_bc=λ_bc)
     solver = _make_solver(method=method, rtol=rtol, atol=atol)
     @eqx.filter_jit
     def _solve(p, s):
       return optx.minimise(_loss, solver, p, args=s, max_steps=max_steps, throw=False)
     sol = _solve(params, static)
     trained = eqx.combine(sol.value, static)
-    final_loss = float(total_loss(trained, uμ_pde, uμ_far, uμ_R, M, a, λ_far))
+    final_loss = float(total_loss(trained, uμ_pde, uμ_far, uμ_R, M, a, λ_far=λ_far, λ_ZnajekR=λ_ZnajekR, uμ_axis=uμ_axis, uμ_bc=uμ_bc, λ_bc=λ_bc))
     return trained, final_loss

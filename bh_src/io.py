@@ -5,9 +5,9 @@ We use ``eqx.tree_serialise_leaves`` / ``eqx.tree_deserialise_leaves`` to write 
 Loading requires a *structural template* — an instance of the same class with identical hyperparameters — whose array shapes must match the saved file.
 Example
 -------
-  save_model("checkpoints/helmholtz.eqx", model)
-  fresh  = HelmholtzMLP(n_hidden=64, num_layers=4, n_modes=10,  key=jax.random.PRNGKey(0))
-  model  = load_model("checkpoints/helmholtz.eqx", like=fresh)
+  save_model("models.eqx", model)
+  fresh  = ΨMLP(n_hidden=32, num_layers=4, key=jax.random.PRNGKey(0))
+  models  = load_model("models.eqx", like=fresh)
 """
 from __future__ import annotations
 from pathlib import Path

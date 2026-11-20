@@ -3,7 +3,7 @@ Plotting utilities for the GRFFEPINN
 ============================================
 Includes:
 - ``plot_collocs``: a scatter of the PDE collocation points, so you can see the training-point distribution before you start training.
-- ``plot_results``: a 1×3 comparison of exact solution, prediction, and pointwise absolute error, following the reference paper's figure layout.
+- ``plot_results``: a meshplot of either Ψ, Ψ-residual, or Ψ-Ψ, as well as the LS and ergosphere
 - ``plot_ω``:
 - ``plot_I``: Same as plot_ω, for I
 """
@@ -67,12 +67,7 @@ def plot_results(
     """mesh="both": ONE figure showing the whole upper hemisphere, x in [-x_max, x_max].
     LEFT half (x < 0) = PDE-residual mesh, RIGHT half (x > 0) = Ψ mesh + Ψ contour lines.
     ...
-    When conformal=True the evaluation grid is *spherical*: R_BL is sampled linearly from r_H to
-    sqrt(x_max²+z_max²), θ from 0 to π/2.  R_BL starts exactly at the horizon, so the first
-    conformal radius is R_c(r_H) — no white gap between the black hole and the mesh.  When
-    conformal=False the original uniform Cartesian (x, z) grid is used.
-    The 1 - 1e-4 clip of μ is applied only inside the model input; plotting coordinates use the
-    true sinθ and μ (no stripe at x = 0)."""
+    When conformal=True the evaluation grid is *spherical*: R_BL is sampled linearly from r_H to sqrt(x_max²+z_max²), θ from 0 to π/2.  R_BL starts exactly at the horizon, so the first conformal radius is R_c(r_H) — no white gap between the black hole and the mesh.  When conformal=False the original uniform Cartesian (x, z) grid is used. The 1 - 1e-4 clip of μ is applied only inside the model input; plotting coordinates use the true sinθ and μ (no stripe at x = 0)."""
     if isinstance(models, tuple):
         psi_model = models[0]
         omega_model = models[1]
@@ -313,7 +308,7 @@ def _safe_tight_layout(fig):
     # Fallback: leave default subplot params
     fig.subplots_adjust(left=0.16, right=0.97, top=0.90, bottom=0.16)
 def plot_ω(models, n_pts=400, psi_range=None, figsize=(6.0, 4.5), title=r"$ω(Ψ)$"):
-  """Normalized ω/Ω_H vs Ψ/Ψ_BH (matches the original monopole notebook)."""
+  """Normalized ω/Ω_H vs Ψ/Ψ_BH """
   psi_n, ω_n, _ = _normalized_profiles(models, n_pts, psi_range)
   fig, ax = plt.subplots(figsize=figsize)
   ax.plot(psi_n, ω_n, color="C0", lw=2.0)
@@ -327,7 +322,7 @@ def plot_ω(models, n_pts=400, psi_range=None, figsize=(6.0, 4.5), title=r"$ω(�
   _safe_tight_layout(fig)
   return fig, ax
 def plot_I(models, n_pts=400, psi_range=None, figsize=(6.0, 4.5), title=r"$I(Ψ)$"):
-  """Normalized |I|/(Ω_H Ψ_BH) vs Ψ/Ψ_BH (matches the original monopole notebook)."""
+  """Normalized |I|/(Ω_H Ψ_BH) vs Ψ/Ψ_BH """
   psi_n, _, I_n = _normalized_profiles(models, n_pts, psi_range)
   fig, ax = plt.subplots(figsize=figsize)
   ax.plot(psi_n, I_n, color="C3", lw=2.0)
