@@ -40,4 +40,12 @@ In `config.py`, set lists for the parameters you want to explore. To perform a s
 Running `sweep.py` **sequentially** sweeps through all elements in the lists. The option ``--no-cycle-plots`` is recommended if several experiments are to be conducted. The option `--dry-run`` lists the runs without performing them.
 ## Citation
 
-Todo
+If you find the code useful in your research, please cite the corresponding paper:
+
+```
+@article{GRFFEPINN,
+title={todo},
+author={todo},
+year={todo},
+}
+```
