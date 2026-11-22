@@ -10,7 +10,7 @@ CONF = ["PARA"]
 
 # ── PDE parameters ────────────────────────────────────────────────────────────────────────────────
 M = [1.0]                      # black-hole mass
-A = [0.9]                      # spin a/M
+A = [0.7]                      # spin a/M
 R_0 = {"MONO": [1e3],          # r_0 -> infinity for the monopole (in practice needs to be quite large)
        "PARA": [10.0]}         # free for the paraboloid
 NU = {"MONO": [0.1],           # nu for the monopole (needs to be quite small)
@@ -22,7 +22,7 @@ NUM_LAYERS = [4]               # number of hidden layers
 SEED = [1]                     # PRNG seed (weights + collocation points)
 
 # ── Collocation points and loss weights ───────────────────────────────────────────────────────────
-N_PDE = [2**13]                # interior points
+N_PDE = [2**16]                # interior points
 N_FAR = [2**8]                 # far-field points
 N_R = [2**8]                   # horizon (Znajek) points
 N_AXIS = [2**8]                # axis (μ = 1) BC points   — used when ANSATZE = False
@@ -45,7 +45,7 @@ PHASE_B = [("omega", "i")]     # models trained in phase B (the others are froze
 N_CYCLES = [20]                # complete A -> B cycles
 STEPS_A = [400]                # max quasi-Newton iterations per phase-A segment
 STEPS_B = [100]                # max quasi-Newton iterations per phase-B segment
-METHOD = ["ssbroyden"]         # "ssbroyden" or "ssbfgs"
+METHOD = ["ssbroyden", "ssbfgs"]# "ssbroyden" or "ssbfgs"
 RTOL = [1e-13]
 ATOL = [1e-13]
 
