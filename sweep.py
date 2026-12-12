@@ -101,7 +101,7 @@ def main(argv=None) -> int:
             name = runner.run_name(p, ansatze=ns.ansatze)
             res_file = out_dir / name / "results.json"
             if res_file.exists() and not ns.force:
-                print(f"\n[{i}/{len(runs)}] {name}: already done, skipping")
+                print(f"\n[{i}/{len(runs)}] {name}: already exists, skipping")
                 n_skip += 1
                 continue
             print(f"\n[{i}/{len(runs)}] {name}", flush=True)
