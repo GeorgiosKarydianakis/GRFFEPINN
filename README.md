@@ -43,9 +43,13 @@ Running `sweep.py` **sequentially** sweeps through all elements in the lists. Th
 If you find the code useful in your research, please cite the corresponding paper:
 
 ```
-@article{GRFFEPINN,
-title={todo},
-author={todo},
-year={todo},
+@misc{karydianakis2026blackholemagnetospheresresolved,
+      title={Black Hole Magnetospheres Resolved with Physics-Informed Neural Networks}, 
+      author={Georgios Karydianakis and Spyros Rigas and Ioannis Contopoulos and Antonios Nathanail},
+      year={2026},
+      eprint={2612.43218},
+      archivePrefix={arXiv},
+      primaryClass={gr-qc},
+      url={https://arxiv.org/abs/2612.43218}, 
 }
 ```
